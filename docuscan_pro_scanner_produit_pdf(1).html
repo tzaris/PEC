@@ -1,0 +1,1602 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>DocuScan Pro — Scanner & PDF</title>
+    
+    <!-- Configuration PWA & iOS Safari Web App -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="DocuScan Pro">
+    <meta name="theme-color" content="#0f172a">
+    <link id="apple-touch-icon" rel="apple-touch-icon">
+    <link id="pwa-manifest" rel="manifest">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tesseract.js v5 (OCR) -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    
+    <!-- jsPDF v2.5.1 (Génération PDF) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <!-- Phosphor Icons pour des icônes nettes style iOS -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+                    },
+                    colors: {
+                        ios: {
+                            bg: '#F2F2F7',
+                            card: '#FFFFFF',
+                            blue: '#007AFF',
+                            green: '#34C759',
+                            orange: '#FF9500',
+                            red: '#FF3B30',
+                            gray: '#8E8E93',
+                            separator: '#C6C6C8'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Gestion des zones de sécurité iPhone (Encoche / Dynamic Island / Barre d'accueil) */
+        body {
+            background-color: #F2F2F7;
+            color: #1C1C1E;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: calc(env(safe-area-inset-bottom) + 128px);
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+        }
+
+        .safe-top {
+            padding-top: max(12px, env(safe-area-inset-top));
+        }
+
+        .safe-bottom {
+            padding-bottom: max(16px, env(safe-area-inset-bottom));
+        }
+
+        /* Animations douces */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.7; }
+            50% { transform: scale(1.05); opacity: 0.3; }
+            100% { transform: scale(0.95); opacity: 0.7; }
+        }
+        .animate-pulse-ring {
+            animation: pulse-ring 2s infinite ease-in-out;
+        }
+
+        /* Masquer la scrollbar tout en gardant le défilement */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-blue-500 selection:text-white">
+
+    <!-- En-tête fixe style iOS -->
+    <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-gray-200/80 safe-top">
+        <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white shadow-sm">
+                    <i class="ph-bold ph-scan text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-base font-bold tracking-tight text-gray-900 leading-none">DocuScan Pro</h1>
+                    <span class="text-[11px] font-medium text-gray-500">OCR • Compression 250 Ko • PDF</span>
+                </div>
+            </div>
+            
+            <!-- Bouton Installation iPhone -->
+            <button id="btn-install-guide" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 text-blue-600 text-xs font-semibold active:scale-95 transition">
+                <i class="ph-bold ph-export text-sm"></i>
+                <span>Installer</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Contenu Principal -->
+    <main class="max-w-lg mx-auto px-4 pt-4 space-y-5">
+
+        <!-- Bannière d'information / Notification dynamique (remplace alert) -->
+        <div id="toast-container" class="fixed top-16 left-4 right-4 z-50 max-w-lg mx-auto pointer-events-none flex flex-col gap-2"></div>
+
+        <!-- ÉTAPE 1 : Capture & Sélection des photos -->
+        <section class="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                    <span class="w-5 h-5 rounded-full bg-blue-600 text-white text-xs flex items-center justify-center font-bold">1</span>
+                    Photos du produit
+                </h2>
+                <span id="photo-counter" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600">0 photo</span>
+            </div>
+
+            <!-- Inputs fichiers cachés -->
+            <!-- Appareil photo direct -->
+            <input type="file" id="input-camera" accept="image/*" capture="environment" class="hidden">
+            <!-- Galerie multiple -->
+            <input type="file" id="input-gallery" accept="image/*" multiple class="hidden">
+
+            <!-- Boutons d'action principaux -->
+            <div class="grid grid-cols-2 gap-3">
+                <button id="btn-camera" type="button" class="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-blue-600 text-white font-semibold shadow-sm shadow-blue-600/20 active:scale-[0.98] transition">
+                    <div class="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
+                        <i class="ph-fill ph-camera text-2xl"></i>
+                    </div>
+                    <span class="text-sm">Prendre photo</span>
+                </button>
+
+                <button id="btn-gallery" type="button" class="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-slate-100 text-slate-800 font-semibold border border-slate-200/80 active:scale-[0.98] transition">
+                    <div class="w-10 h-10 rounded-full bg-white flex items-center justify-center text-blue-600 shadow-xs">
+                        <i class="ph-fill ph-images text-2xl"></i>
+                    </div>
+                    <span class="text-sm">Galerie photos</span>
+                </button>
+            </div>
+
+            <!-- État vide -->
+            <div id="empty-state" class="mt-4 py-6 px-4 rounded-xl border-2 border-dashed border-gray-200 text-center">
+                <i class="ph ph-barcode text-3xl text-gray-400 mb-1"></i>
+                <p class="text-xs text-gray-500 leading-relaxed">
+                    Ajoutez des photos du produit et de son étiquette.<br>
+                    Chaque image sera automatiquement analysée et compressée entre <strong>200 Ko et 300 Ko</strong>.
+                </p>
+            </div>
+
+            <!-- Grille des miniatures -->
+            <div id="photos-grid" class="hidden mt-4 grid grid-cols-2 gap-3"></div>
+        </section>
+
+        <!-- ÉTAPE 2 : Analyse OCR & Identification -->
+        <section class="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                    <span class="w-5 h-5 rounded-full bg-blue-600 text-white text-xs flex items-center justify-center font-bold">2</span>
+                    Identification (OCR)
+                </h2>
+                <button id="btn-rescan" type="button" class="hidden text-xs font-semibold text-blue-600 flex items-center gap-1 active:opacity-70">
+                    <i class="ph-bold ph-arrows-clockwise"></i>
+                    Relancer l'analyse
+                </button>
+            </div>
+
+            <!-- Barre de progression OCR -->
+            <div id="ocr-progress-box" class="hidden mb-4 p-3 rounded-xl bg-blue-50 border border-blue-100">
+                <div class="flex items-center justify-between text-xs font-semibold text-blue-800 mb-1.5">
+                    <span id="ocr-status-text" class="flex items-center gap-1.5">
+                        <i class="ph-bold ph-spinner animate-spin text-base"></i>
+                        Analyse OCR en cours...
+                    </span>
+                    <span id="ocr-percent">0%</span>
+                </div>
+                <div class="w-full h-2 bg-blue-200 rounded-full overflow-hidden">
+                    <div id="ocr-bar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- Champs éditables -->
+            <div class="space-y-3.5">
+                <div>
+                    <label for="product-name" class="block text-xs font-semibold text-gray-600 mb-1">
+                        Nom / Modèle du produit
+                    </label>
+                    <div class="relative">
+                        <input type="text" id="product-name" placeholder="Ex: Apple iPhone 15 Pro, Bosch Perceuse..." 
+                            class="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm font-medium text-gray-900 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition">
+                        <i class="ph ph-tag text-gray-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="serial-number" class="block text-xs font-semibold text-gray-600 mb-1">
+                        Numéro de série (S/N, IMEI...)
+                    </label>
+                    <div class="relative">
+                        <input type="text" id="serial-number" placeholder="Ex: SN-8947201948A" 
+                            class="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm font-mono font-semibold text-gray-900 uppercase focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition">
+                        <i class="ph ph-barcode text-gray-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
+                    </div>
+                </div>
+
+                <!-- Aperçu du texte brut détecté (dépliable) -->
+                <details id="raw-ocr-details" class="hidden group">
+                    <summary class="text-xs font-medium text-gray-500 cursor-pointer hover:text-gray-700 flex items-center gap-1 select-none pt-1">
+                        <i class="ph-bold ph-caret-right group-open:rotate-90 transition-transform"></i>
+                        Voir le texte brut extrait des photos
+                    </summary>
+                    <div id="raw-ocr-text" class="mt-2 p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-[11px] font-mono text-gray-600 max-h-32 overflow-y-auto whitespace-pre-wrap"></div>
+                </details>
+            </div>
+        </section>
+
+        <!-- ÉTAPE 3 : Aperçu des métadonnées du PDF -->
+        <section class="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5 mb-3">
+                <span class="w-5 h-5 rounded-full bg-blue-600 text-white text-xs flex items-center justify-center font-bold">3</span>
+                Paramètres du document PDF
+            </h2>
+            
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2 text-xs">
+                <div class="flex justify-between items-center gap-2">
+                    <span class="text-gray-500">PDF complet :</span>
+                    <span id="preview-filename" class="font-semibold text-gray-800 truncate max-w-[65%]">Produit - Sans_Serie.pdf</span>
+                </div>
+                <div class="flex justify-between items-center gap-2">
+                    <span class="text-gray-500">Plaque signalétique :</span>
+                    <span id="preview-nameplate-status" class="font-semibold text-amber-600 truncate max-w-[65%]">Aucune photo sélectionnée</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-gray-500">Horodatage :</span>
+                    <span id="preview-datetime" class="font-medium text-gray-800">--/--/---- à --:--:--</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-gray-500">Compression cible :</span>
+                    <span class="font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">200 Ko – 300 Ko / photo</span>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Barre d'action inférieure fixe (Style iOS Tab/Action Bar) -->
+    <div class="fixed bottom-0 left-0 right-0 z-30 bg-white/90 backdrop-blur-md border-t border-gray-200/80 px-4 pt-2.5 safe-bottom">
+        <div class="max-w-lg mx-auto flex flex-col gap-2">
+            <!-- Bouton PDF Complet -->
+            <button id="btn-generate-pdf" type="button" disabled
+                class="w-full py-3 px-4 rounded-2xl bg-blue-600 disabled:bg-gray-300 disabled:text-gray-500 text-white font-bold text-sm shadow-md shadow-blue-600/20 disabled:shadow-none flex items-center justify-center gap-2 active:scale-[0.98] transition">
+                <i class="ph-bold ph-files text-lg"></i>
+                <span id="btn-pdf-label">PDF Complet (Toutes les photos)</span>
+            </button>
+
+            <!-- Bouton PDF Plaque Signalétique Seule -->
+            <button id="btn-generate-nameplate-pdf" type="button" disabled
+                class="w-full py-2.5 px-4 rounded-2xl bg-amber-500 hover:bg-amber-600 disabled:bg-gray-200 disabled:text-gray-400 text-white font-bold text-xs shadow-sm shadow-amber-500/20 disabled:shadow-none flex items-center justify-center gap-2 active:scale-[0.98] transition">
+                <i class="ph-bold ph-identification-card text-base"></i>
+                <span id="btn-nameplate-label">PDF Plaque signalétique seule</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- MODALE : Guide d'installation sur iPhone (PWA) -->
+    <div id="install-modal" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl transform transition-all">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md">
+                        <i class="ph-bold ph-scan text-2xl"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-gray-900 text-base">Installer sur iPhone</h3>
+                        <p class="text-xs text-gray-500">Utiliser comme une application native</p>
+                    </div>
+                </div>
+                <button id="btn-close-modal" class="w-8 h-8 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center">
+                    <i class="ph-bold ph-x"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3.5 text-sm text-gray-700 bg-gray-50 p-4 rounded-2xl border border-gray-100">
+                <div class="flex items-start gap-3">
+                    <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">1</span>
+                    <p>Ouvrez cette page dans <strong>Safari</strong> sur votre iPhone.</p>
+                </div>
+                <div class="flex items-start gap-3">
+                    <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">2</span>
+                    <p>Appuyez sur le bouton <strong>Partager</strong> <span class="inline-flex items-center justify-center px-1.5 py-0.5 bg-white border border-gray-200 rounded text-blue-600"><i class="ph-bold ph-export"></i></span> dans la barre inférieure de Safari.</p>
+                </div>
+                <div class="flex items-start gap-3">
+                    <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">3</span>
+                    <p>Faites défiler vers le bas et sélectionnez <strong>« Sur l'écran d'accueil »</strong> <span class="inline-flex items-center justify-center px-1.5 py-0.5 bg-white border border-gray-200 rounded text-gray-800"><i class="ph-bold ph-plus-square"></i></span>.</p>
+                </div>
+            </div>
+
+            <button id="btn-modal-ok" class="mt-5 w-full py-3 rounded-xl bg-blue-600 text-white font-semibold text-sm active:scale-98 transition">
+                J'ai compris
+            </button>
+        </div>
+    </div>
+
+    <!-- MODALE : Aperçu Image Plein Écran -->
+    <div id="image-preview-modal" class="fixed inset-0 z-50 hidden bg-black/90 flex flex-col justify-between p-4 safe-top safe-bottom">
+        <div class="flex justify-between items-center text-white">
+            <span id="preview-modal-info" class="text-xs font-medium bg-white/15 px-3 py-1.5 rounded-full"></span>
+            <button id="btn-close-preview" class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-white">
+                <i class="ph-bold ph-x text-lg"></i>
+            </button>
+        </div>
+        <div class="flex-1 flex items-center justify-center overflow-hidden my-4">
+            <img id="preview-modal-img" src="" alt="Aperçu" class="max-w-full max-h-full object-contain rounded-lg">
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. INITIALISATION PWA DYNAMIQUE (Icône Apple Touch & Manifest JSON)
+         * Permet l'installation propre sur iOS même depuis un fichier autonome.
+         * ============================================================================
+         */
+        function initDynamicPWA() {
+            try {
+                // Générer une icône 512x512 via Canvas
+                const canvas = document.createElement('canvas');
+                canvas.width = 512;
+                canvas.height = 512;
+                const ctx = canvas.getContext('2d');
+
+                // Dégradé bleu professionnel
+                const grad = ctx.createLinearGradient(0, 0, 512, 512);
+                grad.addColorStop(0, '#2563EB');
+                grad.addColorStop(1, '#1E40AF');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 512, 512);
+
+                // Cadre de scan blanc
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.lineWidth = 28;
+                ctx.lineCap = 'round';
+                const pad = 110;
+                const len = 70;
+
+                // 4 coins de viseur
+                ctx.beginPath();
+                ctx.moveTo(pad, pad + len); ctx.lineTo(pad, pad); ctx.lineTo(pad + len, pad);
+                ctx.moveTo(512 - pad - len, pad); ctx.lineTo(512 - pad, pad); ctx.lineTo(512 - pad, pad + len);
+                ctx.moveTo(pad, 512 - pad - len); ctx.lineTo(pad, 512 - pad); ctx.lineTo(pad + len, 512 - pad);
+                ctx.moveTo(512 - pad - len, 512 - pad); ctx.lineTo(512 - pad, 512 - pad); ctx.lineTo(512 - pad, 512 - pad - len);
+                ctx.stroke();
+
+                // Ligne laser centrale
+                ctx.strokeStyle = '#38BDF8';
+                ctx.lineWidth = 16;
+                ctx.beginPath();
+                ctx.moveTo(95, 256);
+                ctx.lineTo(417, 256);
+                ctx.stroke();
+
+                const iconDataUrl = canvas.toDataURL('image/png');
+                document.getElementById('apple-touch-icon').href = iconDataUrl;
+
+                // Générer manifest.json dynamique
+                const manifest = {
+                    name: "DocuScan Pro - Scanner Produit",
+                    short_name: "DocuScan Pro",
+                    start_url: window.location.href,
+                    display: "standalone",
+                    background_color: "#F2F2F7",
+                    theme_color: "#007AFF",
+                    icons: [{
+                        src: iconDataUrl,
+                        sizes: "512x512",
+                        type: "image/png"
+                    }]
+                };
+                const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+                document.getElementById('pwa-manifest').href = URL.createObjectURL(manifestBlob);
+            } catch (e) {
+                console.warn("Initialisation PWA partielle :", e);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 2. ÉTAT DE L'APPLICATION & RÉFÉRENCES DOM
+         * ============================================================================
+         */
+        const state = {
+            photos: [], // { id, name, originalSize, compressedSize, dataUrl, width, height, ocrText, ocrDone, isNameplate, nameplateScore }
+            isScanning: false
+        };
+
+        const els = {
+            inputCamera: document.getElementById('input-camera'),
+            inputGallery: document.getElementById('input-gallery'),
+            btnCamera: document.getElementById('btn-camera'),
+            btnGallery: document.getElementById('btn-gallery'),
+            emptyState: document.getElementById('empty-state'),
+            photosGrid: document.getElementById('photos-grid'),
+            photoCounter: document.getElementById('photo-counter'),
+            ocrProgressBox: document.getElementById('ocr-progress-box'),
+            ocrStatusText: document.getElementById('ocr-status-text'),
+            ocrPercent: document.getElementById('ocr-percent'),
+            ocrBar: document.getElementById('ocr-bar'),
+            productName: document.getElementById('product-name'),
+            serialNumber: document.getElementById('serial-number'),
+            btnRescan: document.getElementById('btn-rescan'),
+            rawOcrDetails: document.getElementById('raw-ocr-details'),
+            rawOcrText: document.getElementById('raw-ocr-text'),
+            previewFilename: document.getElementById('preview-filename'),
+            previewNameplateStatus: document.getElementById('preview-nameplate-status'),
+            previewDatetime: document.getElementById('preview-datetime'),
+            btnGeneratePdf: document.getElementById('btn-generate-pdf'),
+            btnPdfLabel: document.getElementById('btn-pdf-label'),
+            btnGenerateNameplatePdf: document.getElementById('btn-generate-nameplate-pdf'),
+            btnNameplateLabel: document.getElementById('btn-nameplate-label'),
+            toastContainer: document.getElementById('toast-container'),
+            installModal: document.getElementById('install-modal'),
+            imagePreviewModal: document.getElementById('image-preview-modal'),
+            previewModalImg: document.getElementById('preview-modal-img'),
+            previewModalInfo: document.getElementById('preview-modal-info')
+        };
+
+        /**
+         * ============================================================================
+         * 3. SYSTÈME DE NOTIFICATIONS TOAST (Remplace alert())
+         * ============================================================================
+         */
+        function showToast(message, type = 'info') {
+            const colors = {
+                info: 'bg-gray-900/95 text-white',
+                success: 'bg-emerald-600/95 text-white',
+                warning: 'bg-amber-600/95 text-white',
+                error: 'bg-red-600/95 text-white'
+            };
+            const icons = {
+                info: 'ph-info',
+                success: 'ph-check-circle',
+                warning: 'ph-warning',
+                error: 'ph-x-circle'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `${colors[type]} backdrop-blur-md px-4 py-3 rounded-2xl shadow-lg text-xs font-semibold flex items-center gap-2.5 transform transition-all duration-300 translate-y-[-10px] opacity-0 pointer-events-auto`;
+            toast.innerHTML = `<i class="ph-bold ${icons[type]} text-base shrink-0"></i><span>${message}</span>`;
+            
+            els.toastContainer.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-[-10px]', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-[-10px]');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        /**
+         * ============================================================================
+         * 4. ALGORITHME DE COMPRESSION D'IMAGE PRÉCISE (200 Ko - 300 Ko)
+         * Utilise une recherche dichotomique (binary search) sur la qualité JPEG
+         * et ajuste dynamiquement la résolution si l'image est trop petite ou trop grande.
+         * ============================================================================
+         */
+        function formatKB(bytes) {
+            return (bytes / 1024).toFixed(1) + ' Ko';
+        }
+
+        function getByteSizeFromDataUrl(dataUrl) {
+            const base64 = dataUrl.split(',')[1];
+            const padding = (base64.endsWith('==') ? 2 : (base64.endsWith('=') ? 1 : 0));
+            return Math.floor((base64.length * 3) / 4) - padding;
+        }
+
+        async function compressImageToTargetRange(file) {
+            const MIN_BYTES = 200 * 1024; // 204 800 octets (200 Ko)
+            const MAX_BYTES = 300 * 1024; // 307 200 octets (300 Ko)
+            const TARGET_BYTES = 250 * 1024; // Cible idéale : 250 Ko
+
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = () => reject(new Error("Erreur de lecture du fichier"));
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.onerror = () => reject(new Error("Image invalide"));
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+
+                        let width = img.width;
+                        let height = img.height;
+
+                        // Étape A : Normaliser la résolution de départ (max 2200px pour garder une excellente lisibilité OCR)
+                        const maxInitialDim = 2200;
+                        if (width > maxInitialDim || height > maxInitialDim) {
+                            const ratio = Math.min(maxInitialDim / width, maxInitialDim / height);
+                            width = Math.round(width * ratio);
+                            height = Math.round(height * ratio);
+                        }
+
+                        const renderAtScale = (w, h, q) => {
+                            canvas.width = w;
+                            canvas.height = h;
+                            ctx.fillStyle = '#FFFFFF'; // Fond blanc si PNG transparent
+                            ctx.fillRect(0, 0, w, h);
+                            ctx.drawImage(img, 0, 0, w, h);
+                            const dataUrl = canvas.toDataURL('image/jpeg', q);
+                            return { dataUrl, size: getByteSizeFromDataUrl(dataUrl), width: w, height: h };
+                        };
+
+                        // Vérifier la taille maximale possible (qualité 0.98)
+                        let testMax = renderAtScale(width, height, 0.98);
+
+                        // Si même à qualité 0.98 l'image fait moins de 200 Ko (ex: petite capture d'écran),
+                        // on augmente légèrement l'échelle pour atteindre la plage 200-300 Ko
+                        let upscaleAttempts = 0;
+                        while (testMax.size < MIN_BYTES && upscaleAttempts < 6) {
+                            width = Math.round(width * 1.25);
+                            height = Math.round(height * 1.25);
+                            testMax = renderAtScale(width, height, 0.96);
+                            upscaleAttempts++;
+                        }
+
+                        // Si même à qualité minimale (0.15) l'image dépasse 300 Ko, on réduit les dimensions
+                        let testMin = renderAtScale(width, height, 0.15);
+                        let downscaleAttempts = 0;
+                        while (testMin.size > MAX_BYTES && downscaleAttempts < 8) {
+                            width = Math.round(width * 0.78);
+                            height = Math.round(height * 0.78);
+                            testMin = renderAtScale(width, height, 0.15);
+                            downscaleAttempts++;
+                        }
+
+                        // Étape B : Recherche dichotomique (Binary Search) sur la qualité JPEG [0.10 - 0.99]
+                        let low = 0.10;
+                        let high = 0.99;
+                        let bestResult = testMax;
+                        let bestDiff = Math.abs(testMax.size - TARGET_BYTES);
+
+                        for (let i = 0; i < 12; i++) {
+                            const mid = (low + high) / 2;
+                            const candidate = renderAtScale(width, height, mid);
+                            const diff = Math.abs(candidate.size - TARGET_BYTES);
+
+                            if (diff < bestDiff) {
+                                bestDiff = diff;
+                                bestResult = candidate;
+                            }
+
+                            // Si on est déjà dans la plage cible [200 Ko, 300 Ko] et proche de 250 Ko, on peut valider
+                            if (candidate.size >= MIN_BYTES && candidate.size <= MAX_BYTES) {
+                                bestResult = candidate;
+                                if (Math.abs(candidate.size - TARGET_BYTES) < 15 * 1024) {
+                                    break;
+                                }
+                            }
+
+                            if (candidate.size > TARGET_BYTES) {
+                                high = mid;
+                            } else {
+                                low = mid;
+                            }
+                        }
+
+                        resolve(bestResult);
+                    };
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 5. ANALYSE INTELLIGENTE OCR (Tesseract.js + Heuristiques Produit & Série)
+         * ============================================================================
+         */
+        function extractProductInfoFromText(allText) {
+            const lines = allText
+                .split('\n')
+                .map(l => l.trim())
+                .filter(l => l.length >= 2);
+
+            let detectedSerial = '';
+            let detectedProduct = '';
+
+            // 1. RECHERCHE DU NUMÉRO DE SÉRIE
+            // Patterns explicites : S/N, SN, Serial, N° de série, IMEI, Service Tag
+            const explicitSerialPatterns = [
+                /(?:S\/N|SN|SERIAL(?:\s*NO\.?|\s*NUMBER)?|N°\s*(?:DE\s*)?S[ÉE]RIE|IMEI1?|SERVICE\s*TAG)\s*[:#\-]?\s*([A-Z0-9\-]{6,22})/i,
+                /(?:S\/N|SN)\s+([A-Z0-9]{7,20})/i
+            ];
+
+            for (const line of lines) {
+                for (const regex of explicitSerialPatterns) {
+                    const match = line.match(regex);
+                    if (match && match[1]) {
+                        const candidate = match[1].replace(/[^A-Z0-9\-]/gi, '').toUpperCase();
+                        // Vérifier qu'il contient au moins un chiffre (évite de capturer un mot classique)
+                        if (/\d/.test(candidate) && candidate.length >= 6) {
+                            detectedSerial = candidate;
+                            break;
+                        }
+                    }
+                }
+                if (detectedSerial) break;
+            }
+
+            // Fallback numéro de série : chaîne alphanumérique isolée de 8 à 18 caractères mêlant lettres et chiffres
+            if (!detectedSerial) {
+                const tokenRegex = /\b(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{8,18}\b/g;
+                const upperText = allText.toUpperCase();
+                const matches = upperText.match(tokenRegex);
+                if (matches && matches.length > 0) {
+                    // Écarter les codes postaux ou mots parasites courants
+                    const filtered = matches.filter(m => !/^(MADE|IN|CHINA|MODEL|TYPE|INPUT|OUTPUT|100240V)/.test(m));
+                    if (filtered.length > 0) {
+                        detectedSerial = filtered[0];
+                    }
+                }
+            }
+
+            // 2. RECHERCHE DU NOM / MODÈLE DU PRODUIT
+            // Marques connues pour ancrer la détection
+            const knownBrands = [
+                'APPLE', 'IPHONE', 'IPAD', 'MACBOOK', 'SAMSUNG', 'GALAXY', 'SONY', 'LG',
+                'DELL', 'HP', 'LENOVO', 'ASUS', 'ACER', 'MICROSOFT', 'SURFACE', 'NINTENDO',
+                'DYSON', 'BOSCH', 'MAKITA', 'DEWALT', 'PHILIPS', 'CANON', 'NIKON', 'EPSON',
+                'BROTHER', 'LOGITECH', 'BOSE', 'JBL', 'SONOS', 'XIAOMI', 'HUAWEI', 'CISCO',
+                'NETGEAR', 'TP-LINK', 'SCHNEIDER', 'LEGRAND', 'MIELE', 'SIEMENS', 'WHIRLPOOL'
+            ];
+
+            // Chercher d'abord un mot-clé "Model / Modèle"
+            for (const line of lines) {
+                const modelMatch = line.match(/(?:MOD[ÈE]LE?|MODEL(?:\s*NO\.?)?|PRODUCT|PRODUIT|TYPE)\s*[:#\-]?\s*([A-Z0-9\s\-_\/]{3,35})/i);
+                if (modelMatch && modelMatch[1]) {
+                    const cleanModel = modelMatch[1].trim();
+                    if (cleanModel.length >= 3 && !/^(NO|NUMBER|NAME)$/i.test(cleanModel)) {
+                        detectedProduct = cleanModel;
+                        break;
+                    }
+                }
+            }
+
+            // Sinon chercher une ligne contenant une marque reconnue
+            if (!detectedProduct) {
+                for (const line of lines) {
+                    const upperLine = line.toUpperCase();
+                    const foundBrand = knownBrands.find(b => upperLine.includes(b));
+                    if (foundBrand) {
+                        // Nettoyer la ligne des caractères spéciaux parasites
+                        const cleaned = line.replace(/[^a-zA-Z0-9À-ÿ\s\-_\/\.]/g, '').trim();
+                        if (cleaned.length >= 3 && cleaned.length <= 45) {
+                            detectedProduct = cleaned;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Sinon prendre la première ligne pertinente (non technique)
+            if (!detectedProduct && lines.length > 0) {
+                const candidateLine = lines.find(l => 
+                    l.length >= 4 && 
+                    l.length <= 40 && 
+                    !/^(MADE IN|CE|FC|ROHS|INPUT|OUTPUT|VOLTAGE|S\/N|SN|IMEI|SERIAL)/i.test(l)
+                );
+                if (candidateLine) {
+                    detectedProduct = candidateLine.replace(/[^a-zA-Z0-9À-ÿ\s\-_]/g, '').trim();
+                }
+            }
+
+            return {
+                productName: detectedProduct,
+                serialNumber: detectedSerial
+            };
+        }
+
+        /**
+         * Évalue la probabilité qu'une photo soit la plaque signalétique
+         * en fonction du texte OCR extrait et du numéro de série détecté.
+         */
+        function computeNameplateScore(ocrText, globalSerial) {
+            if (!ocrText) return 0;
+            const upper = ocrText.toUpperCase();
+            let score = 0;
+
+            // Bonus majeur si le numéro de série global apparaît dans cette photo
+            if (globalSerial && globalSerial.length >= 5) {
+                const cleanUpper = upper.replace(/[^A-Z0-9]/g, '');
+                const cleanSerial = globalSerial.replace(/[^A-Z0-9]/g, '');
+                if (cleanUpper.includes(cleanSerial)) {
+                    score += 100;
+                }
+            }
+
+            // Mots-clés typiques d'une plaque signalétique / étiquette constructeur
+            const technicalKeywords = [
+                'S/N', 'SN:', 'SERIAL', 'SÉRIE', 'SERIE', 'IMEI', 'MODEL', 'MODÈLE', 'MODELE',
+                'TYPE', 'INPUT', 'OUTPUT', 'VOLTAGE', 'WATTS', '50/60HZ', '50-60HZ', 'MADE IN',
+                'FABRIQUÉ', 'FABRIQUE', 'CE', 'ROHS', 'FCC', 'P/N', 'PART NO', 'REF', 'RATING',
+                '220-240V', '100-240V', 'DC', 'AC', 'IPX', 'IP6', 'IP5', 'CLASS', 'CLASSE'
+            ];
+
+            for (const kw of technicalKeywords) {
+                if (upper.includes(kw)) {
+                    score += 12;
+                }
+            }
+
+            // Bonus proportionnel à la densité de texte technique (limité à +25)
+            const meaningfulChars = ocrText.replace(/\s+/g, '').length;
+            score += Math.min(25, Math.floor(meaningfulChars / 15));
+
+            return score;
+        }
+
+        function detectBestNameplatePhoto(globalSerial) {
+            if (state.photos.length === 0) return;
+
+            let bestPhoto = null;
+            let highestScore = -1;
+
+            state.photos.forEach(photo => {
+                photo.nameplateScore = computeNameplateScore(photo.ocrText, globalSerial);
+                if (photo.nameplateScore > highestScore) {
+                    highestScore = photo.nameplateScore;
+                    bestPhoto = photo;
+                }
+            });
+
+            // Désigner la meilleure photo comme plaque signalétique
+            state.photos.forEach(p => {
+                p.isNameplate = (bestPhoto && p.id === bestPhoto.id);
+            });
+        }
+
+        function setAsNameplate(photoId) {
+            state.photos.forEach(p => {
+                p.isNameplate = (p.id === photoId);
+            });
+            renderPhotosGrid();
+            updateDocumentPreview();
+            showToast("Photo définie comme plaque signalétique.", "success");
+        }
+
+        async function runOCRAnalysis(forceAll = false) {
+            if (state.isScanning || state.photos.length === 0) return;
+
+            const photosToScan = forceAll 
+                ? state.photos 
+                : state.photos.filter(p => !p.ocrDone);
+
+            if (photosToScan.length === 0) return;
+
+            state.isScanning = true;
+            els.ocrProgressBox.classList.remove('hidden');
+            els.btnRescan.classList.add('hidden');
+
+            try {
+                // Initialisation du worker Tesseract (Français + Anglais pour les étiquettes internationales)
+                els.ocrStatusText.innerHTML = `<i class="ph-bold ph-spinner animate-spin text-base"></i> Chargement du moteur OCR...`;
+                const worker = await Tesseract.createWorker('fra+eng', 1, {
+                    logger: m => {
+                        if (m.status === 'recognizing text') {
+                            const pct = Math.round(m.progress * 100);
+                            els.ocrPercent.textContent = `${pct}%`;
+                            els.ocrBar.style.width = `${pct}%`;
+                        }
+                    }
+                });
+
+                for (let i = 0; i < photosToScan.length; i++) {
+                    const photo = photosToScan[i];
+                    els.ocrStatusText.innerHTML = `<i class="ph-bold ph-spinner animate-spin text-base"></i> Analyse photo ${i + 1}/${photosToScan.length}...`;
+                    els.ocrPercent.textContent = `0%`;
+                    els.ocrBar.style.width = `0%`;
+
+                    const { data: { text } } = await worker.recognize(photo.dataUrl);
+                    photo.ocrText = text;
+                    photo.ocrDone = true;
+                }
+
+                await worker.terminate();
+
+                // Combiner tout le texte extrait de toutes les photos
+                const combinedText = state.photos
+                    .map((p, idx) => `--- Photo ${idx + 1} ---\n${p.ocrText || ''}`)
+                    .join('\n\n');
+
+                els.rawOcrText.textContent = combinedText.trim() || "Aucun texte lisible détecté.";
+                els.rawOcrDetails.classList.remove('hidden');
+
+                // Extraction intelligente
+                const extracted = extractProductInfoFromText(
+                    state.photos.map(p => p.ocrText || '').join('\n')
+                );
+
+                // Remplir les champs si vides ou si rescan forcé
+                if (extracted.productName && (!els.productName.value.trim() || forceAll)) {
+                    els.productName.value = extracted.productName;
+                }
+                if (extracted.serialNumber && (!els.serialNumber.value.trim() || forceAll)) {
+                    els.serialNumber.value = extracted.serialNumber;
+                }
+
+                // Identifier automatiquement la photo correspondant à la plaque signalétique
+                const activeSerial = els.serialNumber.value.trim() || extracted.serialNumber;
+                detectBestNameplatePhoto(activeSerial);
+
+                renderPhotosGrid();
+                updateDocumentPreview();
+
+                if (extracted.serialNumber || extracted.productName) {
+                    showToast("Identification & détection plaque signalétique terminées !", "success");
+                } else {
+                    showToast("Analyse terminée. Vous pouvez désigner la plaque signalétique manuellement.", "info");
+                }
+
+            } catch (err) {
+                console.error("Erreur OCR :", err);
+                showToast("Erreur lors de l'analyse OCR. Saisie manuelle disponible.", "error");
+            } finally {
+                state.isScanning = false;
+                els.ocrProgressBox.classList.add('hidden');
+                els.btnRescan.classList.remove('hidden');
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 6. GESTION DES FICHIERS & MISE À JOUR DE L'INTERFACE
+         * ============================================================================
+         */
+        async function handleFilesSelected(fileList) {
+            const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+            if (files.length === 0) return;
+
+            showToast(`Compression de ${files.length} photo(s) entre 200 et 300 Ko...`, "info");
+
+            for (const file of files) {
+                try {
+                    const compressed = await compressImageToTargetRange(file);
+                    state.photos.push({
+                        id: crypto.randomUUID ? crypto.randomUUID() : Date.now() + Math.random().toString(36).slice(2),
+                        name: file.name,
+                        originalSize: file.size,
+                        compressedSize: compressed.size,
+                        dataUrl: compressed.dataUrl,
+                        width: compressed.width,
+                        height: compressed.height,
+                        ocrText: '',
+                        ocrDone: false,
+                        isNameplate: state.photos.length === 0, // Par défaut la 1ère photo jusqu'à l'OCR
+                        nameplateScore: 0
+                    });
+                } catch (err) {
+                    console.error("Erreur traitement image:", err);
+                    showToast(`Impossible de traiter ${file.name}`, "error");
+                }
+            }
+
+            renderPhotosGrid();
+            updateDocumentPreview();
+            
+            // Lancer automatiquement l'OCR sur les nouvelles photos
+            await runOCRAnalysis(false);
+        }
+
+        function removePhoto(id) {
+            const removedWasNameplate = state.photos.find(p => p.id === id)?.isNameplate;
+            state.photos = state.photos.filter(p => p.id !== id);
+            
+            // Si on a supprimé la plaque signalétique et qu'il reste des photos, réattribuer la meilleure
+            if (removedWasNameplate && state.photos.length > 0) {
+                detectBestNameplatePhoto(els.serialNumber.value.trim());
+            }
+
+            renderPhotosGrid();
+            updateDocumentPreview();
+            if (state.photos.length === 0) {
+                els.rawOcrDetails.classList.add('hidden');
+                els.btnRescan.classList.add('hidden');
+            }
+        }
+
+        function openImagePreview(photo) {
+            els.previewModalImg.src = photo.dataUrl;
+            const plateTag = photo.isNameplate ? ' • Plaque signalétique' : '';
+            els.previewModalInfo.textContent = `${formatKB(photo.compressedSize)} • ${photo.width}×${photo.height}px${plateTag}`;
+            els.imagePreviewModal.classList.remove('hidden');
+        }
+
+        function renderPhotosGrid() {
+            const count = state.photos.length;
+            els.photoCounter.textContent = `${count} photo${count > 1 ? 's' : ''}`;
+            els.btnGeneratePdf.disabled = count === 0;
+            
+            const nameplatePhoto = state.photos.find(p => p.isNameplate);
+            els.btnGenerateNameplatePdf.disabled = !nameplatePhoto;
+
+            if (count === 0) {
+                els.emptyState.classList.remove('hidden');
+                els.photosGrid.classList.add('hidden');
+                els.photosGrid.innerHTML = '';
+                return;
+            }
+
+            els.emptyState.classList.add('hidden');
+            els.photosGrid.classList.remove('hidden');
+            els.photosGrid.innerHTML = '';
+
+            state.photos.forEach((photo, index) => {
+                const isTargetValid = photo.compressedSize >= 200 * 1024 && photo.compressedSize <= 300 * 1024;
+                const badgeColor = isTargetValid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200';
+                const cardBorder = photo.isNameplate 
+                    ? 'border-amber-400 ring-2 ring-amber-400/40 bg-amber-50/20' 
+                    : 'border-gray-200 bg-gray-50';
+
+                const card = document.createElement('div');
+                card.className = `relative rounded-xl border overflow-hidden flex flex-col transition-all ${cardBorder}`;
+                card.innerHTML = `
+                    <div class="relative aspect-[4/3] bg-gray-200 overflow-hidden cursor-pointer preview-trigger">
+                        <img src="${photo.dataUrl}" alt="Photo ${index + 1}" class="w-full h-full object-cover">
+                        <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-bold backdrop-blur-xs">
+                            #${index + 1}
+                        </span>
+                        <button type="button" class="delete-btn absolute top-2 right-2 w-7 h-7 rounded-full bg-red-500/90 text-white flex items-center justify-center shadow-md active:scale-90 transition" aria-label="Supprimer">
+                            <i class="ph-bold ph-trash text-xs"></i>
+                        </button>
+                        ${photo.isNameplate ? `
+                        <div class="absolute bottom-2 left-2 right-2 px-2 py-1 rounded-lg bg-amber-500/95 text-white text-[10px] font-bold flex items-center justify-center gap-1 shadow-sm backdrop-blur-xs">
+                            <i class="ph-fill ph-identification-card text-xs"></i>
+                            <span>Plaque signalétique</span>
+                        </div>
+                        ` : ''}
+                    </div>
+                    <div class="p-2 flex flex-col gap-1.5 bg-white flex-1 justify-between">
+                        <div class="space-y-1">
+                            <div class="flex items-center justify-between text-[10px] text-gray-500">
+                                <span>Original :</span>
+                                <span class="line-through">${formatKB(photo.originalSize)}</span>
+                            </div>
+                            <div class="flex items-center justify-between text-[11px] font-bold">
+                                <span class="text-gray-700">Compressé :</span>
+                                <span class="px-1.5 py-0.5 rounded border ${badgeColor}">${formatKB(photo.compressedSize)}</span>
+                            </div>
+                        </div>
+                        
+                        ${photo.isNameplate ? `
+                        <div class="mt-1 py-1 px-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold text-center flex items-center justify-center gap-1">
+                            <i class="ph-bold ph-check-circle text-amber-600"></i>
+                            <span>Plaque sélectionnée</span>
+                        </div>
+                        ` : `
+                        <button type="button" class="select-nameplate-btn mt-1 py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 hover:border-amber-300 text-[10px] font-semibold text-center flex items-center justify-center gap-1 active:scale-95 transition">
+                            <i class="ph-bold ph-identification-card"></i>
+                            <span>Définir comme plaque</span>
+                        </button>
+                        `}
+                    </div>
+                `;
+
+                card.querySelector('.preview-trigger').addEventListener('click', () => openImagePreview(photo));
+                card.querySelector('.delete-btn').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    removePhoto(photo.id);
+                });
+
+                const selectBtn = card.querySelector('.select-nameplate-btn');
+                if (selectBtn) {
+                    selectBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        setAsNameplate(photo.id);
+                    });
+                }
+
+                els.photosGrid.appendChild(card);
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 7. HORODATAGE & GÉNÉRATION DU PDF (jsPDF + Partage iOS natif)
+         * ============================================================================
+         */
+        function getFormattedFrenchDateTime(date = new Date()) {
+            const pad = n => String(n).padStart(2, '0');
+            const day = pad(date.getDate());
+            const month = pad(date.getMonth() + 1);
+            const year = date.getFullYear();
+            const hours = pad(date.getHours());
+            const minutes = pad(date.getMinutes());
+            const seconds = pad(date.getSeconds());
+            return `${day}/${month}/${year} à ${hours}:${minutes}:${seconds}`;
+        }
+
+        function sanitizeFilename(str) {
+            return str.replace(/[\/\\?%*:|"<>]/g, '-').replace(/\s+/g, ' ').trim();
+        }
+
+        function getPdfTitleAndFilename(isNameplateOnly = false) {
+            const prod = els.productName.value.trim() || 'Produit Non Identifié';
+            const serial = els.serialNumber.value.trim() || 'Sans Numéro de Série';
+            const baseTitle = `${prod} - ${serial}`;
+            const title = isNameplateOnly ? `${baseTitle} - Plaque signalétique` : baseTitle;
+            const filename = isNameplateOnly 
+                ? `${sanitizeFilename(baseTitle)} - Plaque signaletique.pdf`
+                : `${sanitizeFilename(baseTitle)}.pdf`;
+            return { prod, serial, title, filename };
+        }
+
+        function updateDocumentPreview() {
+            const { filename } = getPdfTitleAndFilename(false);
+            els.previewFilename.textContent = filename;
+            els.previewDatetime.textContent = getFormattedFrenchDateTime(new Date());
+
+            const nameplateIdx = state.photos.findIndex(p => p.isNameplate);
+            if (nameplateIdx !== -1) {
+                const p = state.photos[nameplateIdx];
+                els.previewNameplateStatus.textContent = `Photo #${nameplateIdx + 1} (${formatKB(p.compressedSize)})`;
+                els.previewNameplateStatus.className = "font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md truncate max-w-[65%]";
+            } else {
+                els.previewNameplateStatus.textContent = "Aucune photo sélectionnée";
+                els.previewNameplateStatus.className = "font-semibold text-gray-400 truncate max-w-[65%]";
+            }
+        }
+
+        async function generateAndExportPDF(mode = 'all') {
+            const isNameplateOnly = (mode === 'nameplate');
+            const targetPhotos = isNameplateOnly 
+                ? state.photos.filter(p => p.isNameplate)
+                : state.photos;
+
+            if (targetPhotos.length === 0) {
+                showToast(
+                    isNameplateOnly 
+                        ? "Aucune photo de plaque signalétique sélectionnée." 
+                        : "Ajoutez au moins une photo avant de créer le PDF.",
+                    "warning"
+                );
+                return;
+            }
+
+            const activeBtn = isNameplateOnly ? els.btnGenerateNameplatePdf : els.btnGeneratePdf;
+            const originalBtnHtml = activeBtn.innerHTML;
+            
+            els.btnGeneratePdf.disabled = true;
+            els.btnGenerateNameplatePdf.disabled = true;
+            activeBtn.innerHTML = `<i class="ph-bold ph-spinner animate-spin text-lg"></i><span>Création du PDF...</span>`;
+
+            try {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({
+                    orientation: 'portrait',
+                    unit: 'mm',
+                    format: 'a4'
+                });
+
+                const now = new Date();
+                const dateTimeStr = getFormattedFrenchDateTime(now);
+                const { prod, serial, title, filename } = getPdfTitleAndFilename(isNameplateOnly);
+
+                // Métadonnées internes du PDF
+                doc.setProperties({
+                    title: title,
+                    subject: isNameplateOnly 
+                        ? `Plaque signalétique - ${prod} (${serial})`
+                        : `Fiche produit et numéro de série - ${prod}`,
+                    creator: 'DocuScan Pro'
+                });
+
+                const pageWidth = doc.internal.pageSize.getWidth();   // 210 mm
+                const pageHeight = doc.internal.pageSize.getHeight(); // 297 mm
+                const margin = 14;
+                const contentWidth = pageWidth - margin * 2;
+
+                // --- EN-TÊTE PROFESSIONNEL SUR LA PAGE 1 ---
+                // Bandeau supérieur bleu foncé
+                doc.setFillColor(15, 23, 42); // Slate 900
+                doc.roundedRect(margin, margin, contentWidth, 38, 3, 3, 'F');
+
+                // Titre principal
+                doc.setTextColor(255, 255, 255);
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(13.5);
+                const splitTitle = doc.splitTextToSize(title, contentWidth - 10);
+                doc.text(splitTitle[0], margin + 5, margin + 10);
+
+                // Détails structurés
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(9.5);
+                doc.setTextColor(203, 213, 225); // Slate 300
+                doc.text(`Produit : ${prod}`, margin + 5, margin + 18);
+                doc.text(`Numéro de série : ${serial}`, margin + 5, margin + 24);
+                
+                // Date et heure de création + mention document
+                doc.setTextColor(isNameplateOnly ? 251 : 56, isNameplateOnly ? 191 : 189, isNameplateOnly ? 36 : 248);
+                doc.setFont('helvetica', 'bold');
+                const docTypeLabel = isNameplateOnly ? 'Plaque signalétique seule' : `Photos jointes : ${targetPhotos.length}`;
+                doc.text(`Créé le : ${dateTimeStr}   |   ${docTypeLabel}`, margin + 5, margin + 32);
+
+                // --- INTÉGRATION DES PHOTOS COMPRESSÉES ---
+                let currentY = margin + 45;
+
+                if (isNameplateOnly) {
+                    // Mise en page pleine hauteur optimisée pour la plaque signalétique seule
+                    const photo = targetPhotos[0];
+                    const availableH = pageHeight - currentY - margin - 10;
+                    const captionHeight = 8;
+                    const maxImgH = availableH - captionHeight - 4;
+                    const maxImgW = contentWidth - 4;
+
+                    const imgRatio = photo.width / photo.height;
+                    let drawW = maxImgW;
+                    let drawH = drawW / imgRatio;
+
+                    if (drawH > maxImgH) {
+                        drawH = maxImgH;
+                        drawW = drawH * imgRatio;
+                    }
+
+                    const offsetX = margin + (contentWidth - drawW) / 2;
+
+                    doc.setDrawColor(245, 158, 11); // Bordure ambre subtile
+                    doc.setFillColor(248, 250, 252);
+                    doc.roundedRect(margin, currentY, contentWidth, drawH + captionHeight + 4, 2, 2, 'FD');
+
+                    doc.addImage(photo.dataUrl, 'JPEG', offsetX, currentY + 2, drawW, drawH, undefined, 'NONE');
+
+                    doc.setFont('helvetica', 'bold');
+                    doc.setFontSize(9);
+                    doc.setTextColor(180, 83, 9);
+                    doc.text(
+                        `Plaque signalétique  •  Poids compressé : ${formatKB(photo.compressedSize)}  •  Résolution : ${photo.width}×${photo.height}px`,
+                        margin + 4,
+                        currentY + drawH + 7.5
+                    );
+                } else {
+                    // Mise en page multi-photos (2 photos par page)
+                    const slotHeightPage1 = (pageHeight - currentY - margin - 8) / 2;
+                    const slotHeightNextPages = (pageHeight - margin * 2 - 12) / 2;
+
+                    targetPhotos.forEach((photo, idx) => {
+                        if (idx > 0 && idx % 2 === 0) {
+                            doc.addPage();
+                            currentY = margin + 4;
+                        }
+
+                        const isPage1 = idx < 2;
+                        const availableSlotH = isPage1 ? slotHeightPage1 : slotHeightNextPages;
+                        const captionHeight = 7;
+                        const maxImgH = availableSlotH - captionHeight - 4;
+                        const maxImgW = contentWidth - 4;
+
+                        const imgRatio = photo.width / photo.height;
+                        let drawW = maxImgW;
+                        let drawH = drawW / imgRatio;
+
+                        if (drawH > maxImgH) {
+                            drawH = maxImgH;
+                            drawW = drawH * imgRatio;
+                        }
+
+                        const offsetX = margin + (contentWidth - drawW) / 2;
+
+                        doc.setDrawColor(photo.isNameplate ? 245 : 226, photo.isNameplate ? 158 : 232, photo.isNameplate ? 11 : 240);
+                        doc.setFillColor(248, 250, 252);
+                        doc.roundedRect(margin, currentY, contentWidth, drawH + captionHeight + 3, 2, 2, 'FD');
+
+                        doc.addImage(photo.dataUrl, 'JPEG', offsetX, currentY + 1.5, drawW, drawH, undefined, 'NONE');
+
+                        doc.setFont('helvetica', photo.isNameplate ? 'bold' : 'normal');
+                        doc.setFontSize(8.5);
+                        doc.setTextColor(photo.isNameplate ? 180 : 71, photo.isNameplate ? 83 : 85, photo.isNameplate ? 9 : 105);
+                        const plateSuffix = photo.isNameplate ? ' [PLAQUE SIGNALÉTIQUE]' : '';
+                        doc.text(
+                            `Photo ${idx + 1}/${targetPhotos.length}${plateSuffix}  •  Poids : ${formatKB(photo.compressedSize)}  •  ${photo.width}×${photo.height}px`,
+                            margin + 3,
+                            currentY + drawH + 6.5
+                        );
+
+                        currentY += drawH + captionHeight + 7;
+                    });
+                }
+
+                // Numérotation de bas de page
+                const totalPages = doc.internal.getNumberOfPages();
+                for (let p = 1; p <= totalPages; p++) {
+                    doc.setPage(p);
+                    doc.setFont('helvetica', 'normal');
+                    doc.setFontSize(8);
+                    doc.setTextColor(148, 163, 184);
+                    doc.text(`${title} — Page ${p}/${totalPages}`, pageWidth / 2, pageHeight - 6, { align: 'center' });
+                }
+
+                // --- EXPORTATION : PARTAGE NATIF iOS (Web Share API) OU TÉLÉCHARGEMENT ---
+                const pdfBlob = doc.output('blob');
+                const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+
+                if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+                    try {
+                        await navigator.share({
+                            title: title,
+                            text: `${title} généré le ${dateTimeStr}`,
+                            files: [pdfFile]
+                        });
+                        showToast(isNameplateOnly ? "PDF de la plaque signalétique partagé !" : "PDF complet partagé !", "success");
+                    } catch (shareErr) {
+                        if (shareErr.name !== 'AbortError') {
+                            doc.save(filename);
+                            showToast("PDF téléchargé avec succès !", "success");
+                        }
+                    }
+                } else {
+                    doc.save(filename);
+                    showToast(isNameplateOnly ? "PDF de la plaque signalétique téléchargé !" : "PDF complet téléchargé !", "success");
+                }
+
+            } catch (err) {
+                console.error("Erreur génération PDF:", err);
+                showToast("Erreur lors de la création du PDF.", "error");
+            } finally {
+                activeBtn.innerHTML = originalBtnHtml;
+                els.btnGeneratePdf.disabled = state.photos.length === 0;
+                els.btnGenerateNameplatePdf.disabled = !state.photos.some(p => p.isNameplate);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 6. GESTION DES FICHIERS & MISE À JOUR DE L'INTERFACE
+         * ============================================================================
+         */
+        async function handleFilesSelected(fileList) {
+            const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+            if (files.length === 0) return;
+
+            showToast(`Compression de ${files.length} photo(s) entre 200 et 300 Ko...`, "info");
+
+            for (const file of files) {
+                try {
+                    const compressed = await compressImageToTargetRange(file);
+                    state.photos.push({
+                        id: crypto.randomUUID ? crypto.randomUUID() : Date.now() + Math.random().toString(36).slice(2),
+                        name: file.name,
+                        originalSize: file.size,
+                        compressedSize: compressed.size,
+                        dataUrl: compressed.dataUrl,
+                        width: compressed.width,
+                        height: compressed.height,
+                        ocrText: '',
+                        ocrDone: false
+                    });
+                } catch (err) {
+                    console.error("Erreur traitement image:", err);
+                    showToast(`Impossible de traiter ${file.name}`, "error");
+                }
+            }
+
+            renderPhotosGrid();
+            updateDocumentPreview();
+            
+            // Lancer automatiquement l'OCR sur les nouvelles photos
+            await runOCRAnalysis(false);
+        }
+
+        function removePhoto(id) {
+            state.photos = state.photos.filter(p => p.id !== id);
+            renderPhotosGrid();
+            updateDocumentPreview();
+            if (state.photos.length === 0) {
+                els.rawOcrDetails.classList.add('hidden');
+                els.btnRescan.classList.add('hidden');
+            }
+        }
+
+        function openImagePreview(photo) {
+            els.previewModalImg.src = photo.dataUrl;
+            els.previewModalInfo.textContent = `${formatKB(photo.compressedSize)} • ${photo.width}×${photo.height}px`;
+            els.imagePreviewModal.classList.remove('hidden');
+        }
+
+        function renderPhotosGrid() {
+            const count = state.photos.length;
+            els.photoCounter.textContent = `${count} photo${count > 1 ? 's' : ''}`;
+            els.btnGeneratePdf.disabled = count === 0;
+
+            if (count === 0) {
+                els.emptyState.classList.remove('hidden');
+                els.photosGrid.classList.add('hidden');
+                els.photosGrid.innerHTML = '';
+                return;
+            }
+
+            els.emptyState.classList.add('hidden');
+            els.photosGrid.classList.remove('hidden');
+            els.photosGrid.innerHTML = '';
+
+            state.photos.forEach((photo, index) => {
+                const isTargetValid = photo.compressedSize >= 200 * 1024 && photo.compressedSize <= 300 * 1024;
+                const badgeColor = isTargetValid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200';
+
+                const card = document.createElement('div');
+                card.className = "relative bg-gray-50 rounded-xl border border-gray-200 overflow-hidden flex flex-col";
+                card.innerHTML = `
+                    <div class="relative aspect-[4/3] bg-gray-200 overflow-hidden cursor-pointer preview-trigger">
+                        <img src="${photo.dataUrl}" alt="Photo ${index + 1}" class="w-full h-full object-cover">
+                        <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-bold backdrop-blur-xs">
+                            #${index + 1}
+                        </span>
+                        <button type="button" class="delete-btn absolute top-2 right-2 w-7 h-7 rounded-full bg-red-500/90 text-white flex items-center justify-center shadow-md active:scale-90 transition" aria-label="Supprimer">
+                            <i class="ph-bold ph-trash text-xs"></i>
+                        </button>
+                    </div>
+                    <div class="p-2 flex flex-col gap-1 bg-white">
+                        <div class="flex items-center justify-between text-[10px] text-gray-500">
+                            <span>Original :</span>
+                            <span class="line-through">${formatKB(photo.originalSize)}</span>
+                        </div>
+                        <div class="flex items-center justify-between text-[11px] font-bold">
+                            <span class="text-gray-700">Compressé :</span>
+                            <span class="px-1.5 py-0.5 rounded border ${badgeColor}">${formatKB(photo.compressedSize)}</span>
+                        </div>
+                    </div>
+                `;
+
+                card.querySelector('.preview-trigger').addEventListener('click', () => openImagePreview(photo));
+                card.querySelector('.delete-btn').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    removePhoto(photo.id);
+                });
+
+                els.photosGrid.appendChild(card);
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 7. HORODATAGE & GÉNÉRATION DU PDF (jsPDF + Partage iOS natif)
+         * ============================================================================
+         */
+        function getFormattedFrenchDateTime(date = new Date()) {
+            const pad = n => String(n).padStart(2, '0');
+            const day = pad(date.getDate());
+            const month = pad(date.getMonth() + 1);
+            const year = date.getFullYear();
+            const hours = pad(date.getHours());
+            const minutes = pad(date.getMinutes());
+            const seconds = pad(date.getSeconds());
+            return `${day}/${month}/${year} à ${hours}:${minutes}:${seconds}`;
+        }
+
+        function sanitizeFilename(str) {
+            return str.replace(/[\/\\?%*:|"<>]/g, '-').replace(/\s+/g, ' ').trim();
+        }
+
+        function getPdfTitleAndFilename() {
+            const prod = els.productName.value.trim() || 'Produit Non Identifié';
+            const serial = els.serialNumber.value.trim() || 'Sans Numéro de Série';
+            const title = `${prod} - ${serial}`;
+            const filename = `${sanitizeFilename(title)}.pdf`;
+            return { prod, serial, title, filename };
+        }
+
+        function updateDocumentPreview() {
+            const { filename } = getPdfTitleAndFilename();
+            els.previewFilename.textContent = filename;
+            els.previewDatetime.textContent = getFormattedFrenchDateTime(new Date());
+        }
+
+        async function generateAndExportPDF() {
+            if (state.photos.length === 0) {
+                showToast("Ajoutez au moins une photo avant de créer le PDF.", "warning");
+                return;
+            }
+
+            const originalBtnHtml = els.btnGeneratePdf.innerHTML;
+            els.btnGeneratePdf.disabled = true;
+            els.btnGeneratePdf.innerHTML = `<i class="ph-bold ph-spinner animate-spin text-xl"></i><span>Création du PDF...</span>`;
+
+            try {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({
+                    orientation: 'portrait',
+                    unit: 'mm',
+                    format: 'a4'
+                });
+
+                const now = new Date();
+                const dateTimeStr = getFormattedFrenchDateTime(now);
+                const { prod, serial, title, filename } = getPdfTitleAndFilename();
+
+                // Métadonnées internes du PDF
+                doc.setProperties({
+                    title: title,
+                    subject: `Fiche produit et numéro de série - ${prod}`,
+                    creator: 'DocuScan Pro'
+                });
+
+                const pageWidth = doc.internal.pageSize.getWidth();   // 210 mm
+                const pageHeight = doc.internal.pageSize.getHeight(); // 297 mm
+                const margin = 14;
+                const contentWidth = pageWidth - margin * 2;
+
+                // --- EN-TÊTE PROFESSIONNEL SUR LA PAGE 1 ---
+                // Bandeau supérieur bleu foncé
+                doc.setFillColor(15, 23, 42); // Slate 900
+                doc.roundedRect(margin, margin, contentWidth, 38, 3, 3, 'F');
+
+                // Titre principal (Nom du produit - Numéro de série)
+                doc.setTextColor(255, 255, 255);
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(14);
+                const splitTitle = doc.splitTextToSize(title, contentWidth - 10);
+                doc.text(splitTitle[0], margin + 5, margin + 10);
+
+                // Détails structurés
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(9.5);
+                doc.setTextColor(203, 213, 225); // Slate 300
+                doc.text(`Produit : ${prod}`, margin + 5, margin + 18);
+                doc.text(`Numéro de série : ${serial}`, margin + 5, margin + 24);
+                
+                // Date et heure de création
+                doc.setTextColor(56, 189, 248); // Sky 400
+                doc.setFont('helvetica', 'bold');
+                doc.text(`Créé le : ${dateTimeStr}   |   Photos jointes : ${state.photos.length}`, margin + 5, margin + 32);
+
+                // --- INTÉGRATION DES PHOTOS COMPRESSÉES ---
+                // Page 1 : 2 photos max sous l'en-tête ; Pages suivantes : 2 photos par page
+                let currentY = margin + 45;
+                const slotHeightPage1 = (pageHeight - currentY - margin - 8) / 2;
+                const slotHeightNextPages = (pageHeight - margin * 2 - 12) / 2;
+
+                state.photos.forEach((photo, idx) => {
+                    // Gestion des sauts de page (2 photos par page)
+                    if (idx > 0 && idx % 2 === 0) {
+                        doc.addPage();
+                        currentY = margin + 4;
+                    }
+
+                    const isPage1 = idx < 2;
+                    const availableSlotH = isPage1 ? slotHeightPage1 : slotHeightNextPages;
+                    const captionHeight = 7;
+                    const maxImgH = availableSlotH - captionHeight - 4;
+                    const maxImgW = contentWidth - 4;
+
+                    // Calcul des dimensions en conservant le ratio
+                    const imgRatio = photo.width / photo.height;
+                    let drawW = maxImgW;
+                    let drawH = drawW / imgRatio;
+
+                    if (drawH > maxImgH) {
+                        drawH = maxImgH;
+                        drawW = drawH * imgRatio;
+                    }
+
+                    const offsetX = margin + (contentWidth - drawW) / 2;
+
+                    // Cadre léger autour de la photo
+                    doc.setDrawColor(226, 232, 240);
+                    doc.setFillColor(248, 250, 252);
+                    doc.roundedRect(margin, currentY, contentWidth, drawH + captionHeight + 3, 2, 2, 'FD');
+
+                    // Insertion de l'image JPEG compressée (200-300 Ko)
+                    doc.addImage(photo.dataUrl, 'JPEG', offsetX, currentY + 1.5, drawW, drawH, undefined, 'NONE');
+
+                    // Légende sous la photo
+                    doc.setFont('helvetica', 'normal');
+                    doc.setFontSize(8.5);
+                    doc.setTextColor(71, 85, 105);
+                    doc.text(
+                        `Photo ${idx + 1}/${state.photos.length}  •  Poids compressé : ${formatKB(photo.compressedSize)}  •  Résolution : ${photo.width}×${photo.height}px`,
+                        margin + 3,
+                        currentY + drawH + 6.5
+                    );
+
+                    currentY += drawH + captionHeight + 7;
+                });
+
+                // Numérotation de bas de page
+                const totalPages = doc.internal.getNumberOfPages();
+                for (let p = 1; p <= totalPages; p++) {
+                    doc.setPage(p);
+                    doc.setFontSize(8);
+                    doc.setTextColor(148, 163, 184);
+                    doc.text(`${title} — Page ${p}/${totalPages}`, pageWidth / 2, pageHeight - 6, { align: 'center' });
+                }
+
+                // --- EXPORTATION : PARTAGE NATIF iOS (Web Share API) OU TÉLÉCHARGEMENT ---
+                const pdfBlob = doc.output('blob');
+                const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+
+                if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+                    try {
+                        await navigator.share({
+                            title: title,
+                            text: `Fiche produit ${title} générée le ${dateTimeStr}`,
+                            files: [pdfFile]
+                        });
+                        showToast("PDF prêt et partagé !", "success");
+                    } catch (shareErr) {
+                        // Si l'utilisateur annule la feuille de partage iOS, on ne déclenche pas d'erreur
+                        if (shareErr.name !== 'AbortError') {
+                            doc.save(filename);
+                            showToast("PDF téléchargé avec succès !", "success");
+                        }
+                    }
+                } else {
+                    // Fallback téléchargement direct
+                    doc.save(filename);
+                    showToast("PDF téléchargé avec succès !", "success");
+                }
+
+            } catch (err) {
+                console.error("Erreur génération PDF:", err);
+                showToast("Erreur lors de la création du PDF.", "error");
+            } finally {
+                els.btnGeneratePdf.disabled = state.photos.length === 0;
+                els.btnGeneratePdf.innerHTML = originalBtnHtml;
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 8. ÉCOUTEURS D'ÉVÉNEMENTS
+         * ============================================================================
+         */
+        window.addEventListener('DOMContentLoaded', () => {
+            initDynamicPWA();
+            updateDocumentPreview();
+            setInterval(updateDocumentPreview, 1000); // Horloge en temps réel
+
+            // Boutons capture & galerie
+            els.btnCamera.addEventListener('click', () => els.inputCamera.click());
+            els.btnGallery.addEventListener('click', () => els.inputGallery.click());
+
+            els.inputCamera.addEventListener('change', (e) => {
+                handleFilesSelected(e.target.files);
+                e.target.value = '';
+            });
+
+            els.inputGallery.addEventListener('change', (e) => {
+                handleFilesSelected(e.target.files);
+                e.target.value = '';
+            });
+
+            // Relancer l'analyse OCR manuellement
+            els.btnRescan.addEventListener('click', () => runOCRAnalysis(true));
+
+            // Mise à jour dynamique du nom de fichier PDF lors de l'édition des champs
+            els.productName.addEventListener('input', updateDocumentPreview);
+            els.serialNumber.addEventListener('input', updateDocumentPreview);
+
+            // Génération des PDF (Complet ou Plaque signalétique seule)
+            els.btnGeneratePdf.addEventListener('click', () => generateAndExportPDF('all'));
+            els.btnGenerateNameplatePdf.addEventListener('click', () => generateAndExportPDF('nameplate'));
+
+            // Modale d'installation iPhone
+            document.getElementById('btn-install-guide').addEventListener('click', () => {
+                els.installModal.classList.remove('hidden');
+            });
+            document.getElementById('btn-close-modal').addEventListener('click', () => {
+                els.installModal.classList.add('hidden');
+            });
+            document.getElementById('btn-modal-ok').addEventListener('click', () => {
+                els.installModal.classList.add('hidden');
+            });
+
+            // Modale d'aperçu photo
+            document.getElementById('btn-close-preview').addEventListener('click', () => {
+                els.imagePreviewModal.classList.add('hidden');
+            });
+            els.imagePreviewModal.addEventListener('click', (e) => {
+                if (e.target === els.imagePreviewModal) {
+                    els.imagePreviewModal.classList.add('hidden');
+                }
+            });
+        });
+    </script>
+</body>
+</html>
